@@ -167,6 +167,30 @@ impl<'a> Process<'a> {
             .map_err(|e| DmaError::MemoryError(format!("Invalid UTF-8 string at 0x{:X}: {}", address, e)))
     }
 
+    pub fn read_wide_string(&self, address: u64, max_chars: usize) -> Result<String, DmaError> {
+        let bytes = self.read_bytes(address, max_chars * 2)?;
+
+        let units: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .take_while(|&u| u != 0)
+            .collect();
+
+        String::from_utf16(&units)
+            .map_err(|e| DmaError::MemoryError(format!("Invalid UTF-16 string at 0x{:X}: {}", address, e)))
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.inner.info().is_ok()
+    }
+
+    pub fn module_by_name(&self, module_name: &str) -> Result<Module, DmaError> {
+        self.list_modules()?
+            .into_iter()
+            .find(|m| m.name.eq_ignore_ascii_case(module_name))
+            .ok_or_else(|| DmaError::ModuleError(format!("Module '{}' not found", module_name)))
+    }
+
     pub fn inner(&self) -> &VmmProcess<'a> {
         &self.inner
     }
@@ -179,6 +203,10 @@ pub struct ScatterHandle<'a> {
 impl<'a> ScatterHandle<'a> {
     pub fn prepare_read(&mut self, address: u64, size: usize) {
         let _ = self.scatter.prepare(address, size);
+    }
+
+    pub fn prepare_as<T: Copy>(&mut self, address: u64) {
+        let _ = self.scatter.prepare(address, std::mem::size_of::<T>());
     }
 
     pub fn prepare_read_ex(&mut self, data: &'a mut (u64, Vec<u8>, u32)) {
